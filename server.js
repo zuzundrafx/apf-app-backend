@@ -2586,6 +2586,47 @@ app.get('/api/ufc-fighters/list', async (req, res) => {
   }
 });
 
+// Синхронизация списка бойцов (только вставка, без очистки)
+app.post('/api/ufc-fighters/sync', async (req, res) => {
+  try {
+    const { fighters } = req.body;
+    if (!Array.isArray(fighters) || fighters.length === 0) {
+      return res.status(400).json({ error: 'fighters array is required' });
+    }
+
+    console.log(`📥 [ufc-fighters/sync] Inserting ${fighters.length} fighters...`);
+
+    const CHUNK_SIZE = 500;
+    let inserted = 0;
+
+    for (let i = 0; i < fighters.length; i += CHUNK_SIZE) {
+      const chunk = fighters.slice(i, i + CHUNK_SIZE).map(f => ({
+        first_name: String(f.first_name || '').trim(),
+        last_name: String(f.last_name || '').trim(),
+        full_name: String(f.full_name || '').trim()
+      })).filter(f => f.first_name && f.last_name && f.full_name);
+
+      if (chunk.length === 0) continue;
+
+      const { error } = await supabase
+        .from('ufc_fighters_list')
+        .insert(chunk);
+
+      if (error) {
+        console.error(`❌ [ufc-fighters/sync] Chunk error:`, error);
+        return res.status(500).json({ error: error.message });
+      }
+      inserted += chunk.length;
+    }
+
+    console.log(`✅ [ufc-fighters/sync] Done: ${inserted} fighters`);
+    res.json({ success: true, count: inserted });
+  } catch (err) {
+    console.error('❌ [ufc-fighters/sync] Error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.post('/api/ufc-fighters/clear', async (req, res) => {
   try {
     const { error } = await supabase
