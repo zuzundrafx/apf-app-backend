@@ -2177,7 +2177,12 @@ app.post('/api/abilities/learn', authenticate, async (req, res) => {
     const { data: levelData } = await supabase.from('ability_levels').select('*').eq('ability_id', ability_id).eq('level', level).single();
     if (!levelData) return res.status(404).json({ error: 'Level not found' });
     
-    const { data: user } = await supabase.from('users').select('level, exp_points').eq('id', userId).single();
+    // ===== ЧИТАЕМ exp_points_spent ТОЖЕ =====
+    const { data: user } = await supabase.from('users')
+      .select('level, exp_points, exp_points_spent')
+      .eq('id', userId)
+      .single();
+    
     if (user.level < ability.min_level) return res.status(400).json({ error: 'Player level too low' });
     
     if (ability.parent_ability_id) {
@@ -2187,7 +2192,17 @@ app.post('/api/abilities/learn', authenticate, async (req, res) => {
     
     if (user.exp_points < levelData.cost) return res.status(400).json({ error: 'Not enough EXP points' });
     
-    await supabase.from('users').update({ exp_points: user.exp_points - levelData.cost }).eq('id', userId);
+    // ===== СПИСЫВАЕМ exp_points, УВЕЛИЧИВАЕМ exp_points_spent =====
+    const newExpPoints = user.exp_points - levelData.cost;
+    const newExpPointsSpent = (user.exp_points_spent || 0) + levelData.cost;
+    
+    await supabase.from('users')
+      .update({ 
+        exp_points: newExpPoints, 
+        exp_points_spent: newExpPointsSpent,
+        updated_at: new Date()
+      })
+      .eq('id', userId);
     
     const { data: existing } = await supabase.from('user_abilities').select('id').eq('user_id', userId).eq('ability_id', ability_id).single();
     if (existing) {
@@ -2196,7 +2211,12 @@ app.post('/api/abilities/learn', authenticate, async (req, res) => {
       await supabase.from('user_abilities').insert([{ user_id: userId, ability_id: ability_id, current_level: level }]);
     }
     
-    res.json({ success: true, new_exp_points: user.exp_points - levelData.cost });
+    // ===== ВОЗВРАЩАЕМ ОБА ЗНАЧЕНИЯ =====
+    res.json({ 
+      success: true, 
+      new_exp_points: newExpPoints,
+      new_exp_points_spent: newExpPointsSpent
+    });
   } catch (err) {
     console.error('Error learning ability:', err);
     res.status(500).json({ error: err.message });
