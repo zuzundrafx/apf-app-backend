@@ -191,11 +191,32 @@ app.post('/api/auth/telegram', async (req, res) => {
       { userId: existingUser.id, username: existingUser.username },
       JWT_SECRET, { expiresIn: '7d' }
     );
-    const { level, currentExp, nextLevelExp } = calculateLevel(existingUser.experience);
+        const { level, currentExp, nextLevelExp } = calculateLevel(existingUser.experience);
+    
+    // ===== АВТООБНОВЛЕНИЕ УРОВНЯ И EXP_POINTS =====
+    if (level > existingUser.level) {
+      const expPointsGain = level - existingUser.level;
+      const newExpPoints = existingUser.exp_points + expPointsGain;
+      
+      console.log(`📈 User ${userId} leveled up: ${existingUser.level} -> ${level}, exp_points: ${existingUser.exp_points} -> ${newExpPoints}`);
+      
+      await supabase.from('users')
+        .update({ 
+          level: level, 
+          exp_points: newExpPoints, 
+          updated_at: new Date() 
+        })
+        .eq('id', userId);
+      
+      existingUser.level = level;
+      existingUser.exp_points = newExpPoints;
+    }
+    
     res.json({
       token,
       user: { ...existingUser, level, currentExp, nextLevelExp }
     });
+
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
@@ -209,6 +230,26 @@ app.get('/api/user/profile', authenticate, async (req, res) => {
       .from('users').select('*').eq('id', req.user.userId).single();
     if (error) throw error;
     const { level, currentExp, nextLevelExp } = calculateLevel(user.experience);
+    
+    // ===== АВТООБНОВЛЕНИЕ УРОВНЯ И EXP_POINTS =====
+    if (level > user.level) {
+      const expPointsGain = level - user.level;
+      const newExpPoints = user.exp_points + expPointsGain;
+      
+      console.log(`📈 User ${req.user.userId} leveled up: ${user.level} -> ${level}, exp_points: ${user.exp_points} -> ${newExpPoints}`);
+      
+      await supabase.from('users')
+        .update({ 
+          level: level, 
+          exp_points: newExpPoints, 
+          updated_at: new Date() 
+        })
+        .eq('id', req.user.userId);
+      
+      user.level = level;
+      user.exp_points = newExpPoints;
+    }
+    
     res.json({ ...user, level, currentExp, nextLevelExp });
   } catch (err) {
     console.error(err);
