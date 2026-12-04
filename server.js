@@ -802,11 +802,27 @@ app.post('/api/tournaments/sync', async (req, res) => {
     const { tournament, fighters, is_completed } = req.body;
     console.log(`📥 Sync request for "${tournament.name}", fighters: ${fighters?.length || 0}, completed: ${is_completed}`);
 
+        // ===== ИЩЕМ ТУРНИР ПО ДАТЕ + ЛИГЕ (название может меняться при замене бойца) =====
     let { data: dbTournament, error: findError } = await supabase
-      .from('tournaments').select('*').eq('name', tournament.name).single();
-    if (findError && findError.code !== 'PGRST116') throw findError;
+      .from('tournaments')
+      .select('*')
+      .eq('date', tournament.date)
+      .eq('league', tournament.league || 'UFC')
+      .maybeSingle();
+
+    // Если не нашли по дате — ищем по названию (обратная совместимость)
+    if (!dbTournament) {
+      const { data: byName, error: nameError } = await supabase
+        .from('tournaments')
+        .select('*')
+        .eq('name', tournament.name)
+        .maybeSingle();
+      if (nameError) throw nameError;
+      dbTournament = byName;
+    }
 
     if (!dbTournament) {
+      // Создаём новый турнир
       const { data: newT, error: insertError } = await supabase
         .from('tournaments').insert([{ ...tournament, status: is_completed ? 'completed' : 'upcoming' }])
         .select().single();
@@ -814,22 +830,44 @@ app.post('/api/tournaments/sync', async (req, res) => {
       dbTournament = newT;
       console.log(`🆕 Created tournament id=${dbTournament.id}`);
     } else {
-  const newStatus = is_completed ? 'completed' : 'upcoming';
-  if (dbTournament.status !== newStatus) {
-    const { error: updateError } = await supabase
-      .from('tournaments')
-      .update({ status: newStatus })
-      .eq('id', dbTournament.id);
-    
-    if (updateError) {
-      console.error(`❌ Failed to update tournament status:`, updateError);
-    } else {
-      console.log(`✅ Status updated: ${dbTournament.status} -> ${newStatus}`);
-      dbTournament.status = newStatus;
+      // ===== ОБНОВЛЯЕМ СУЩЕСТВУЮЩИЙ ТУРНИР (включая название) =====
+      const newStatus = is_completed ? 'completed' : 'upcoming';
+      const updateData = {};
+      
+      // Обновляем название, если оно изменилось
+      if (dbTournament.name !== tournament.name) {
+        console.log(`📝 Tournament name changed: "${dbTournament.name}" → "${tournament.name}"`);
+        updateData.name = tournament.name;
+      }
+      
+      // Обновляем статус, если он изменился
+      if (dbTournament.status !== newStatus) {
+        updateData.status = newStatus;
+        console.log(`✅ Status updated: ${dbTournament.status} → ${newStatus}`);
+      }
+      
+      // Обновляем дату (если нужно)
+      if (dbTournament.date !== tournament.date) {
+        updateData.date = tournament.date;
+        console.log(`📅 Date updated: ${dbTournament.date} → ${tournament.date}`);
+      }
+      
+      if (Object.keys(updateData).length > 0) {
+        const { error: updateError } = await supabase
+          .from('tournaments')
+          .update(updateData)
+          .eq('id', dbTournament.id);
+        
+        if (updateError) {
+          console.error(`❌ Failed to update tournament:`, updateError);
+        } else {
+          Object.assign(dbTournament, updateData);
+          console.log(`✅ Tournament updated: id=${dbTournament.id}`);
+        }
+      }
+      
+      console.log(`♻️ Existing tournament id=${dbTournament.id}, status=${dbTournament.status}`);
     }
-  }
-  console.log(`♻️ Existing tournament id=${dbTournament.id}, status=${dbTournament.status}`);
-}
 
     let insertedCount = 0;
     for (const f of fighters) {
