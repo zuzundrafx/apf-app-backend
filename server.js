@@ -1436,11 +1436,13 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
 function matchesCombo(ability, styles, requiredCount) {
   const lastStyles = styles.slice(-requiredCount);
   
-  if (ability.name === 'One-Two') {
+  // ID 1 = One-Two (Striker)
+  if (ability.id === 1) {
     return lastStyles.length >= 2 && lastStyles.every(s => s === 'striker' || s === 'universal');
   }
   
-  if (ability.name === 'Takedown Defense') {
+  // ID 9 = Takedown (Grappler)
+  if (ability.id === 9) {
     return lastStyles.length >= 2 && lastStyles.every(s => s === 'grappler' || s === 'universal');
   }
   
