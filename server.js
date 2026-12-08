@@ -1390,7 +1390,7 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
     const method = (fullFighterData.Method || fullFighterData.method || '').toUpperCase();
     const weightClass = fullFighterData.weight_class || fullFighterData['Weight class'] || '';
     
-    console.log(`🔎 Fighter ${fighter.Fighter}: Str=${str}, Td=${td}, Sub=${sub}, style=${fighterStyle}`);
+    //console.log(`🔎 Fighter ${fighter.Fighter}: Str=${str}, Td=${td}, Sub=${sub}, style=${fighterStyle}`);
     
     const baseHeadCoef = getCoef('HEAD_COEF') || 1.0;
     const PvPHeadCoef = baseHeadCoef * (1 + skillBonuses.HEAD_COEF / 100);
@@ -1437,7 +1437,7 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
       leg * (getCoef('LEG_COEF') || 0.8) * (1 + (skillBonuses.LEG_COEF || 0) / 100)
     ) * PvPWkCoef * PvPWeightCoef * PvPStyleCoef);
     
-    console.log(`  📊 ${fighter.Fighter}: base=${baseDamage}, PvP=${PvPTotal}`);
+    //console.log(`  📊 ${fighter.Fighter}: base=${baseDamage}, PvP=${PvPTotal}`);
     
     return {
       ...selection,
