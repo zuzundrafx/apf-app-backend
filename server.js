@@ -1902,7 +1902,7 @@ if (isContenders) {
       .eq('id', userId);
 
     const { data: userAbilitiesData } = await supabase
-      .from('user_abilities').select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level)`)
+      .from('user_abilities').select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level, combo_required_style, combo_required_count)`)
       .eq('user_id', userId).gt('current_level', 0);
     
     let userAbilities = [];
@@ -2002,7 +2002,7 @@ if (isContenders) {
   .from('users').select('username, photo_url, style').eq('id', bestRival.user_id).single();
 
     const { data: rivalAbilitiesData } = await supabase
-      .from('user_abilities').select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level)`)
+      .from('user_abilities').select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level, combo_required_style, combo_required_count)`)
       .eq('user_id', bestRival.user_id).gt('current_level', 0);
     
     let rivalAbilities = [];
@@ -2388,7 +2388,7 @@ app.post('/api/user/pvp-damage', authenticate, async (req, res) => {
     
     const { data: userAbilitiesData } = await supabase
       .from('user_abilities')
-      .select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level)`)
+      .select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level, combo_required_style, combo_required_count)`)
       .eq('user_id', userId)
       .gt('current_level', 0);
     
@@ -2592,7 +2592,7 @@ app.post('/api/fighters/calculate-details', authenticate, async (req, res) => {
     
     const { data: userAbilitiesData } = await supabase
       .from('user_abilities')
-      .select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level)`)
+      .select(`ability_id, current_level, abilities!inner (id, name, style, type, max_level, combo_required_style, combo_required_count)`)
       .eq('user_id', userId)
       .gt('current_level', 0);
     
