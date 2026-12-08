@@ -1306,7 +1306,11 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
     HEAD_COEF: 0,
     STYLE_STRIKER: 0,
     STYLE_GRAPPLER: 0,
-    healthBonus: 0
+    healthBonus: 0,
+    LEG_COEF: 0,      // ← НОВОЕ
+    BODY_COEF: 0,     // ← НОВОЕ
+    TD_COEF: 0,       // ← НОВОЕ
+    SUB_COEF: 0       // ← НОВОЕ
   };
   
   console.log('🔧 Collecting bonuses from abilities:');
@@ -1336,6 +1340,25 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
         skillBonuses.healthBonus += data.health_bonus;
         console.log(`    ✅ healthBonus +${data.health_bonus}% = ${skillBonuses.healthBonus}%`);
       }
+
+            // ===== НОВЫЕ БОНУСЫ =====
+      if (data.leg_damage_bonus) {
+        skillBonuses.LEG_COEF = (skillBonuses.LEG_COEF || 0) + data.leg_damage_bonus;
+        console.log(`    ✅ legDamageBonus +${data.leg_damage_bonus}% = ${skillBonuses.LEG_COEF}%`);
+      }
+      if (data.body_damage_bonus) {
+        skillBonuses.BODY_COEF = (skillBonuses.BODY_COEF || 0) + data.body_damage_bonus;
+        console.log(`    ✅ bodyDamageBonus +${data.body_damage_bonus}% = ${skillBonuses.BODY_COEF}%`);
+      }
+      if (data.takedown_damage_bonus) {
+        skillBonuses.TD_COEF = (skillBonuses.TD_COEF || 0) + data.takedown_damage_bonus;
+        console.log(`    ✅ takedownDamageBonus +${data.takedown_damage_bonus}% = ${skillBonuses.TD_COEF}%`);
+      }
+      if (data.submission_damage_bonus) {
+        skillBonuses.SUB_COEF = (skillBonuses.SUB_COEF || 0) + data.submission_damage_bonus;
+        console.log(`    ✅ submissionDamageBonus +${data.submission_damage_bonus}% = ${skillBonuses.SUB_COEF}%`);
+      }
+
     }
   });
   
@@ -1404,14 +1427,14 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
       console.log(`  ✅ Universal style bonus: ${PvPStyleCoef}`);
     }
     
-    const baseDamage = calculateBaseDamage(fullFighterData);
+        const baseDamage = calculateBaseDamage(fullFighterData);
     const PvPTotal = Math.round((
       kd * (getCoef('KD_COEF') || 25.0) + PvPKdBonus +
-      fighterTd * (getCoef('TD_COEF') || 10.0) +
-      fighterSub * (getCoef('SUB_COEF') || 15.0) + PvPSubBonus +
+      fighterTd * (getCoef('TD_COEF') || 10.0) * (1 + (skillBonuses.TD_COEF || 0) / 100) +
+      fighterSub * (getCoef('SUB_COEF') || 15.0) * (1 + (skillBonuses.SUB_COEF || 0) / 100) +
       head * PvPHeadCoef +
-      body * (getCoef('BODY_COEF') || 0.9) +
-      leg * (getCoef('LEG_COEF') || 0.8)
+      body * (getCoef('BODY_COEF') || 0.9) * (1 + (skillBonuses.BODY_COEF || 0) / 100) +
+      leg * (getCoef('LEG_COEF') || 0.8) * (1 + (skillBonuses.LEG_COEF || 0) / 100)
     ) * PvPWkCoef * PvPWeightCoef * PvPStyleCoef);
     
     console.log(`  📊 ${fighter.Fighter}: base=${baseDamage}, PvP=${PvPTotal}`);
@@ -1433,20 +1456,32 @@ function applyPassiveAbilities(cards, userAbilities, fightersData) {
 
 // ---------- ФУНКЦИИ COMBO (с поддержкой Universal = джокер) ----------
 
-function matchesCombo(ability, styles, requiredCount) {
+// ========== НОВАЯ ЛОГИКА COMBO (ИЗ БД) ==========
+
+function matchesCombo(ability, styles) {
+  // Если это не комбо или нет условий — пропускаем
+  if (ability.type !== 'combo') return false;
+  if (!ability.combo_required_style || !ability.combo_required_count) {
+    console.warn(`⚠️ Combo ability "${ability.name}" is missing DB configuration!`);
+    return false;
+  }
+
+  const requiredCount = ability.combo_required_count;
+  const requiredStyle = ability.combo_required_style;
   const lastStyles = styles.slice(-requiredCount);
   
-  // ID 1 = One-Two (Striker)
-  if (ability.id === 1) {
-    return lastStyles.length >= 2 && lastStyles.every(s => s === 'striker' || s === 'universal');
-  }
-  
-  // ID 9 = Takedown (Grappler)
-  if (ability.id === 9) {
-    return lastStyles.length >= 2 && lastStyles.every(s => s === 'grappler' || s === 'universal');
-  }
-  
-  return false;
+  if (lastStyles.length < requiredCount) return false;
+
+  return lastStyles.every(s => {
+    // Universal считается как Striker и как Grappler (джокер)
+    if (s === 'universal') return true; 
+    
+    // Если требуется Simple — проверяем exact match
+    if (requiredStyle === 'simple') return s === 'simple';
+    
+    // Для остальных — прямое совпадение
+    return s === requiredStyle;
+  });
 }
 
 function checkCombo(abilities, cardHistory, comboActivated) {
@@ -1454,33 +1489,21 @@ function checkCombo(abilities, cardHistory, comboActivated) {
   
   const styles = cardHistory.map(c => c.style);
   
-  if (styles.length >= 3) {
-    for (const ability of abilities) {
-      if (ability.type !== 'combo' || !ability.level_data) continue;
-      if (matchesCombo(ability, styles, 3)) {
-        console.log(`  🎯 3-card COMBO detected: ${ability.name}`);
-        return {
-          name: ability.name,
-          damageMultiplier: ability.level_data.damage_multiplier || 1.0,
-          hitCount: ability.level_data.hit_count || 1,
-          blockIncomingPercent: ability.level_data.block_incoming || 0
-        };
-      }
-    }
-  }
+  // Сортируем: сначала комбо с большим required_count (3-карточные > 2-карточные)
+  const sortedAbilities = [...abilities].sort((a, b) => 
+    (b.combo_required_count || 0) - (a.combo_required_count || 0)
+  );
   
-  if (styles.length >= 2) {
-    for (const ability of abilities) {
-      if (ability.type !== 'combo' || !ability.level_data) continue;
-      if (matchesCombo(ability, styles, 2)) {
-        console.log(`  🎯 2-card COMBO detected: ${ability.name}`);
-        return {
-          name: ability.name,
-          damageMultiplier: ability.level_data.damage_multiplier || 1.0,
-          hitCount: ability.level_data.hit_count || 1,
-          blockIncomingPercent: ability.level_data.block_incoming || 0
-        };
-      }
+  for (const ability of sortedAbilities) {
+    if (matchesCombo(ability, styles)) {
+      console.log(`  🎯 COMBO detected: ${ability.name} (${ability.combo_required_count}x ${ability.combo_required_style})`);
+      return {
+        name: ability.name,
+        damageMultiplier: ability.level_data.damage_multiplier || 1.0,
+        hitCount: ability.level_data.hit_count || 1,
+        blockIncomingPercent: ability.level_data.block_incoming || 0,
+        reflectIncomingPercent: ability.level_data.reflect_incoming_percent || 0
+      };
     }
   }
   
@@ -1494,9 +1517,12 @@ function getCardStyle(card) {
   return getFighterStyle(str, td, sub);
 }
 
-function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses, userHealthBonus = 0, rivalHealthBonus = 0, userComboAbilities = [], rivalComboAbilities = []) {
+function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses, userHealthBonus = 0, rivalHealthBonus = 0, userComboAbilities = [], rivalComboAbilities = [], userAllAbilities = [], rivalAllAbilities = []) {
   const events = [];
   const baseHealth = 1000;
+
+    
+
   let currentUserHealth = baseHealth + Math.round(baseHealth * (userHealthBonus / 100));
   let currentRivalHealth = baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100));
   
@@ -1507,6 +1533,31 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
   let userCardHistory = [], rivalCardHistory = [];
   let availableClasses = [...allTournamentWeightClasses], usedClasses = [];
   let userComboActivated = false, rivalComboActivated = false;
+
+    // ===== НОВЫЕ ПАССИВКИ: Cutman, Adaptation, Defense =====
+  let userCutmanRegen = 0;
+  let userAdaptationBoost = 0;
+  let userDefenseBlock = 0;
+  
+  userAllAbilities.forEach(ability => {
+    if (ability.type === 'passive' && ability.level_data) {
+      if (ability.level_data.health_regen_percent) userCutmanRegen += ability.level_data.health_regen_percent;
+      if (ability.level_data.damage_boost_per_round) userAdaptationBoost += ability.level_data.damage_boost_per_round;
+      if (ability.level_data.damage_block_per_round) userDefenseBlock += ability.level_data.damage_block_per_round;
+    }
+  });
+  
+  let rivalCutmanRegen = 0;
+  let rivalAdaptationBoost = 0;
+  let rivalDefenseBlock = 0;
+  
+  rivalAllAbilities.forEach(ability => {
+    if (ability.type === 'passive' && ability.level_data) {
+      if (ability.level_data.health_regen_percent) rivalCutmanRegen += ability.level_data.health_regen_percent;
+      if (ability.level_data.damage_boost_per_round) rivalAdaptationBoost += ability.level_data.damage_boost_per_round;
+      if (ability.level_data.damage_block_per_round) rivalDefenseBlock += ability.level_data.damage_block_per_round;
+    }
+  });
 
   events.push({ type: 'countdown' });
 
@@ -1577,6 +1628,20 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
     let userHitCount = 1, rivalHitCount = 1;
     let userBlockIncomingPercent = 0, rivalBlockIncomingPercent = 0;
 
+        // ===== ADAPTATION / DEFENSE (начиная со 2 раунда) =====
+    let userAdaptationBonus = 0;
+    let rivalAdaptationBonus = 0;
+    let userDefenseBlockBonus = 0;
+    let rivalDefenseBlockBonus = 0;
+    
+    if (round >= 2) {
+      const roundsPlayed = round - 1;
+      userAdaptationBonus = userAdaptationBoost * roundsPlayed;
+      rivalAdaptationBonus = rivalAdaptationBoost * roundsPlayed;
+      userDefenseBlockBonus = userDefenseBlock * roundsPlayed;
+      rivalDefenseBlockBonus = rivalDefenseBlock * roundsPlayed;
+    }
+
     if (userCombo) {
       userDamageMultiplier = userCombo.damageMultiplier;
       userHitCount = userCombo.hitCount || 1;
@@ -1591,7 +1656,7 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       console.log(`🔥 Rival COMBO: ${rivalCombo.name} x${rivalDamageMultiplier}, hits: ${rivalHitCount}, block: ${rivalBlockIncomingPercent}%`);
     }
 
-            if (rivalBlockIncomingPercent > 0) {
+    if (rivalBlockIncomingPercent > 0) {
       userTotalDamage = Math.round(userTotalDamage * (1 - rivalBlockIncomingPercent / 100));
       console.log(`  🛡️ Rival BLOCKS ${rivalBlockIncomingPercent}% incoming damage, remaining: ${userTotalDamage}`);
     }
@@ -1608,46 +1673,79 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
     }
 
 
-        const finalUserDamage = Math.round(userTotalDamage * userDamageMultiplier * userHitCount);
+        // Применяем Adaptation (увеличение урона)
+    if (userAdaptationBonus > 0) {
+      userTotalDamage = Math.round(userTotalDamage * (1 + userAdaptationBonus / 100));
+      console.log(`  📈 User Adaptation +${userAdaptationBonus}% damage`);
+    }
+    if (rivalAdaptationBonus > 0) {
+      rivalTotalDamage = Math.round(rivalTotalDamage * (1 + rivalAdaptationBonus / 100));
+      console.log(`  📈 Rival Adaptation +${rivalAdaptationBonus}% damage`);
+    }
+
+    // Применяем Defense (блокировка урона)
+    if (userDefenseBlockBonus > 0) {
+      rivalTotalDamage = Math.round(rivalTotalDamage * (1 - userDefenseBlockBonus / 100));
+      console.log(`  🛡️ User Defense blocks ${userDefenseBlockBonus}%`);
+    }
+    if (rivalDefenseBlockBonus > 0) {
+      userTotalDamage = Math.round(userTotalDamage * (1 - rivalDefenseBlockBonus / 100));
+      console.log(`  🛡️ Rival Defense blocks ${rivalDefenseBlockBonus}%`);
+    }
+
+    const finalUserDamage = Math.round(userTotalDamage * userDamageMultiplier * userHitCount);
     const finalRivalDamage = Math.round(rivalTotalDamage * rivalDamageMultiplier * rivalHitCount);
 
-    currentRivalHealth = Math.max(0, currentRivalHealth - finalUserDamage);
+        currentRivalHealth = Math.max(0, currentRivalHealth - finalUserDamage);
     currentUserHealth = Math.max(0, currentUserHealth - finalRivalDamage);
 
+    // ===== HEDGEHOG (отражение урона) =====
+    if (userCombo?.reflectIncomingPercent > 0 && finalRivalDamage > 0) {
+      const reflected = Math.round(finalRivalDamage * (userCombo.reflectIncomingPercent / 100));
+      currentRivalHealth = Math.max(0, currentRivalHealth - reflected);
+      console.log(`  🦔 User Hedgehog reflects ${reflected} damage`);
+    }
+    if (rivalCombo?.reflectIncomingPercent > 0 && finalUserDamage > 0) {
+      const reflected = Math.round(finalUserDamage * (rivalCombo.reflectIncomingPercent / 100));
+      currentUserHealth = Math.max(0, currentUserHealth - reflected);
+      console.log(`  🦔 Rival Hedgehog reflects ${reflected} damage`);
+    }
+
     console.log(`📊 === ROUND ${round} SUMMARY ===`);
-console.log(`  👤 User cards (${currentUserCards.length}):`);
-currentUserCards.forEach(c => {
-  const style = getCardStyle(c);
-  console.log(`    - ${c.fighter.Fighter} (${style}) | Damage: ${c.fighter['Total Damage']}`);
-});
-console.log(`  🤖 Rival cards (${currentRivalCards.length}):`);
-currentRivalCards.forEach(c => {
-  const style = getCardStyle(c);
-  console.log(`    - ${c.fighter.Fighter} (${style}) | Damage: ${c.fighter['Total Damage']}`);
-});
-console.log(`  ⚡ User base damage: ${userTotalDamage}, Rival base damage: ${rivalTotalDamage}`);
+    console.log(`  👤 User cards (${currentUserCards.length}):`);
+    currentUserCards.forEach(c => {
+      const style = getCardStyle(c);
+      console.log(`    - ${c.fighter.Fighter} (${style}) | Damage: ${c.fighter['Total Damage']}`);
+    });
+    console.log(`  🤖 Rival cards (${currentRivalCards.length}):`);
+    currentRivalCards.forEach(c => {
+      const style = getCardStyle(c);
+      console.log(`    - ${c.fighter.Fighter} (${style}) | Damage: ${c.fighter['Total Damage']}`);
+    });
+    console.log(`  ⚡ User base damage: ${userTotalDamage}, Rival base damage: ${rivalTotalDamage}`);
 
-if (userCombo) {
-  console.log(`  🔥 User COMBO: ${userCombo.name} | Multiplier: ${userDamageMultiplier} | Hits: ${userHitCount}`);
-}
-if (rivalCombo) {
-  console.log(`  🔥 Rival COMBO: ${rivalCombo.name} | Multiplier: ${rivalDamageMultiplier} | Hits: ${rivalHitCount}`);
-}
-if (userBlockIncomingPercent > 0) console.log(`  🛡️ User BLOCKS ${userBlockIncomingPercent}% rival damage`);
-if (rivalBlockIncomingPercent > 0) console.log(`  🛡️ Rival BLOCKS ${rivalBlockIncomingPercent}% user damage`);
+    if (userCombo) {
+      console.log(`  🔥 User COMBO: ${userCombo.name} | Multiplier: ${userDamageMultiplier} | Hits: ${userHitCount}`);
+    }
+    if (rivalCombo) {
+      console.log(`  🔥 Rival COMBO: ${rivalCombo.name} | Multiplier: ${rivalDamageMultiplier} | Hits: ${rivalHitCount}`);
+    }
+    if (userBlockIncomingPercent > 0) console.log(`  🛡️ User BLOCKS ${userBlockIncomingPercent}% rival damage`);
+    if (rivalBlockIncomingPercent > 0) console.log(`  🛡️ Rival BLOCKS ${rivalBlockIncomingPercent}% user damage`);
 
-console.log(`  💥 Final damage: User ${finalUserDamage} -> Rival, Rival ${finalRivalDamage} -> User`);
-console.log(`  ❤️ Health after: User ${currentUserHealth - finalRivalDamage}/${baseHealth + Math.round(baseHealth * (userHealthBonus / 100))}, Rival ${currentRivalHealth - finalUserDamage}/${baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100))}`);
+    console.log(`  💥 Final damage: User ${finalUserDamage} -> Rival, Rival ${finalRivalDamage} -> User`);
+    console.log(`  ❤️ Health after: User ${currentUserHealth}/${baseHealth + Math.round(baseHealth * (userHealthBonus / 100))}, Rival ${currentRivalHealth}/${baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100))}`);
 
     events.push({
       type: 'damage', round,
       userDamage: finalUserDamage, rivalDamage: finalRivalDamage,
       userHealthAfter: currentUserHealth, rivalHealthAfter: currentRivalHealth,
       userHitCount, rivalHitCount,
-            userCombo: userCombo ? { name: userCombo.name, multiplier: userDamageMultiplier } : null,
+      userCombo: userCombo ? { name: userCombo.name, multiplier: userDamageMultiplier } : null,
       rivalCombo: rivalCombo ? { name: rivalCombo.name, multiplier: rivalDamageMultiplier } : null
     });
 
+    // ===== ПРОВЕРКА НА KO (ПОСЛЕ HEDGEHOG) =====
     if (currentRivalHealth <= 0 && currentUserHealth > 0) {
       events.push({ type: 'battle-end', result: { isOpen: true, result: 'win', resultType: 'ko' } });
       return { events, winningRound: round };
@@ -1660,6 +1758,19 @@ console.log(`  ❤️ Health after: User ${currentUserHealth - finalRivalDamage}
       events.push({ type: 'battle-end', result: { isOpen: true, result: 'draw' } });
       return { events, winningRound: round };
     }
+
+    // ===== CUTMAN (лечение после раунда) =====
+    if (round < 5 && currentUserHealth > 0 && userCutmanRegen > 0) {
+      const heal = Math.round(baseHealth * (userCutmanRegen / 100));
+      currentUserHealth = Math.min(baseHealth + Math.round(baseHealth * (userHealthBonus / 100)), currentUserHealth + heal);
+      console.log(`  💊 User Cutman heals ${heal} HP (now ${currentUserHealth})`);
+    }
+    if (round < 5 && currentRivalHealth > 0 && rivalCutmanRegen > 0) {
+      const heal = Math.round(baseHealth * (rivalCutmanRegen / 100));
+      currentRivalHealth = Math.min(baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100)), currentRivalHealth + heal);
+      console.log(`  💊 Rival Cutman heals ${heal} HP (now ${currentRivalHealth})`);
+    }
+
     if (round < 5) events.push({ type: 'round-end', round });
   }
 
@@ -1940,7 +2051,8 @@ if (isContenders) {
     const { events: battleEvents, winningRound } = calculateBattleScript(
       enhancedUserCards, enhancedRivalCards, allWeightClasses,
       userHealthBonus, rivalHealthBonus,
-      userComboAbilities, rivalComboAbilities
+      userComboAbilities, rivalComboAbilities,
+      userAbilities, rivalAbilities  // ← НОВЫЕ ПАРАМЕТРЫ
     );
 
     const lastEvent = battleEvents[battleEvents.length - 1];
