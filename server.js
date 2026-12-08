@@ -1562,7 +1562,27 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
   events.push({ type: 'countdown' });
 
   for (let round = 1; round <= 5; round++) {
-    events.push({ type: 'round-start', round });
+    // ===== CUTMAN (лечение в начале раунда, начиная со 2-го) =====
+    if (round >= 2 && currentUserHealth > 0 && userCutmanRegen > 0) {
+      const heal = Math.round(baseHealth * (userCutmanRegen / 100));
+      const maxUserHealth = baseHealth + Math.round(baseHealth * (userHealthBonus / 100));
+      currentUserHealth = Math.min(maxUserHealth, currentUserHealth + heal);
+      console.log(`  💊 User Cutman heals ${heal} HP (now ${currentUserHealth})`);
+    }
+    if (round >= 2 && currentRivalHealth > 0 && rivalCutmanRegen > 0) {
+      const heal = Math.round(baseHealth * (rivalCutmanRegen / 100));
+      const maxRivalHealth = baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100));
+      currentRivalHealth = Math.min(maxRivalHealth, currentRivalHealth + heal);
+      console.log(`  💊 Rival Cutman heals ${heal} HP (now ${currentRivalHealth})`);
+    }
+    
+    events.push({ 
+      type: 'round-start', 
+      round,
+      userHealthAfter: currentUserHealth,  // ← HP после Cutman
+      rivalHealthAfter: currentRivalHealth
+    });
+    
     if (availableClasses.length === 0) break;
 
     const randomIndex = Math.floor(Math.random() * availableClasses.length);
@@ -1759,18 +1779,7 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       return { events, winningRound: round };
     }
 
-    // ===== CUTMAN (лечение после раунда) =====
-    if (round < 5 && currentUserHealth > 0 && userCutmanRegen > 0) {
-      const heal = Math.round(baseHealth * (userCutmanRegen / 100));
-      currentUserHealth = Math.min(baseHealth + Math.round(baseHealth * (userHealthBonus / 100)), currentUserHealth + heal);
-      console.log(`  💊 User Cutman heals ${heal} HP (now ${currentUserHealth})`);
-    }
-    if (round < 5 && currentRivalHealth > 0 && rivalCutmanRegen > 0) {
-      const heal = Math.round(baseHealth * (rivalCutmanRegen / 100));
-      currentRivalHealth = Math.min(baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100)), currentRivalHealth + heal);
-      console.log(`  💊 Rival Cutman heals ${heal} HP (now ${currentRivalHealth})`);
-    }
-
+    
     if (round < 5) events.push({ type: 'round-end', round });
   }
 
