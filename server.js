@@ -2636,7 +2636,11 @@ app.post('/api/fighters/calculate-details', authenticate, async (req, res) => {
     let skillBonuses = {
       STYLE_STRIKER: 0,
       STYLE_GRAPPLER: 0,
-      HEAD_COEF: 0
+      HEAD_COEF: 0,
+      LEG_COEF: 0,      // ← НОВОЕ
+      BODY_COEF: 0,     // ← НОВОЕ
+      TD_COEF: 0,       // ← НОВОЕ
+      SUB_COEF: 0       // ← НОВОЕ
     };
     
     if (userAbilities && userAbilities.length > 0) {
@@ -2650,6 +2654,18 @@ app.post('/api/fighters/calculate-details', authenticate, async (req, res) => {
           }
           if (ability.level_data.head_damage_bonus) {
             skillBonuses.HEAD_COEF += ability.level_data.head_damage_bonus;
+          }
+          if (ability.level_data.leg_damage_bonus) {
+            skillBonuses.LEG_COEF += ability.level_data.leg_damage_bonus;
+          }
+          if (ability.level_data.body_damage_bonus) {
+            skillBonuses.BODY_COEF += ability.level_data.body_damage_bonus;
+          }
+          if (ability.level_data.takedown_damage_bonus) {
+            skillBonuses.TD_COEF += ability.level_data.takedown_damage_bonus;
+          }
+          if (ability.level_data.submission_damage_bonus) {
+            skillBonuses.SUB_COEF += ability.level_data.submission_damage_bonus;
           }
         }
       });
@@ -2742,11 +2758,11 @@ app.post('/api/fighters/calculate-details', authenticate, async (req, res) => {
         kdBonus: kdBonus,
         subBonus: subBonus,
         kdDamage: Math.round(kd * KD_COEF * weightCoef * wkCoef * pvpStyleCoef),
-        tdDamage: Math.round(td * TD_COEF * weightCoef * wkCoef * pvpStyleCoef),
-        subDamage: Math.round(sub * SUB_COEF * weightCoef * wkCoef * pvpStyleCoef),
+        tdDamage: Math.round(td * TD_COEF * weightCoef * wkCoef * pvpStyleCoef * (1 + skillBonuses.TD_COEF / 100)),
+        subDamage: Math.round(sub * SUB_COEF * weightCoef * wkCoef * pvpStyleCoef * (1 + skillBonuses.SUB_COEF / 100)),
         headDamage: Math.round(head * headCoefPvP * weightCoef * wkCoef * pvpStyleCoef),
-        bodyDamage: Math.round(body * BODY_COEF * weightCoef * wkCoef * pvpStyleCoef),
-        legDamage: Math.round(leg * LEG_COEF * weightCoef * wkCoef * pvpStyleCoef)
+        bodyDamage: Math.round(body * BODY_COEF * weightCoef * wkCoef * pvpStyleCoef * (1 + skillBonuses.BODY_COEF / 100)),
+        legDamage: Math.round(leg * LEG_COEF * weightCoef * wkCoef * pvpStyleCoef * (1 + skillBonuses.LEG_COEF / 100))
       };
       
       return {
