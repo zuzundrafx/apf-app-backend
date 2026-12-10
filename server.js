@@ -1651,8 +1651,8 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       const roundsPlayed = round - 1;
       userAdaptationBonus = userAdaptationBoost * roundsPlayed;
       rivalAdaptationBonus = rivalAdaptationBoost * roundsPlayed;
-      userDefenseBlockBonus = userDefenseBoost * roundsPlayed;
-      rivalDefenseBlockBonus = rivalDefenseBoost * roundsPlayed;
+      userDefenseBlockBonus = userDefenseBlock * roundsPlayed;
+      rivalDefenseBlockBonus = rivalDefenseBlock * roundsPlayed;
     }
 
     const userTotalDamageForDisplay = Math.round(userTotalDamage * (1 + userAdaptationBonus / 100));
