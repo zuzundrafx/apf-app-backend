@@ -1633,7 +1633,9 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       currentRivalCards.reduce((sum, c) => sum + Math.round(c.fighter['Total Damage']), 0) * (1 + rivalAdaptBonus / 100)
     );
 
-    // Проверяем, будет ли комбо в этом раунде (для отображения)
+    
+
+        // Проверяем, будет ли комбо в этом раунде (для отображения)
     let userComboPreview = null;
     let rivalComboPreview = null;
     if (userComboAbilities.length > 0 && userCardsToAdd.length > 0) {
@@ -1647,7 +1649,7 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       if (comboCheck) rivalComboPreview = comboCheck;
     }
 
-    // Формируем строки для отображения
+    // Формируем строки для отображения (учитываем комбо)
     let userDisplayDamage = String(userTotalDamageForDisplay);
     let rivalDisplayDamage = String(rivalTotalDamageForDisplay);
     if (userComboPreview && userComboPreview.hitCount > 1) {
