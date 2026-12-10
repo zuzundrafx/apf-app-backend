@@ -1617,10 +1617,54 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       
     }
 
+        // ===== ГОТОВЫЕ ЗНАЧЕНИЯ ДЛЯ ОТОБРАЖЕНИЯ =====
+    // Сумма карт с учётом Adaptation (начиная со 2-го раунда)
+    let userAdaptBonus = 0;
+    let rivalAdaptBonus = 0;
+    if (round >= 2) {
+      userAdaptBonus = userAdaptationBoost * (round - 1);
+      rivalAdaptBonus = rivalAdaptationBoost * (round - 1);
+    }
+
+    const userTotalDamageForDisplay = Math.round(
+      currentUserCards.reduce((sum, c) => sum + Math.round(c.fighter['Total Damage']), 0) * (1 + userAdaptBonus / 100)
+    );
+    const rivalTotalDamageForDisplay = Math.round(
+      currentRivalCards.reduce((sum, c) => sum + Math.round(c.fighter['Total Damage']), 0) * (1 + rivalAdaptBonus / 100)
+    );
+
+    // Проверяем, будет ли комбо в этом раунде (для отображения)
+    let userComboPreview = null;
+    let rivalComboPreview = null;
+    if (userComboAbilities.length > 0 && userCardsToAdd.length > 0) {
+      const styles = userCardHistory.map(c => c.style);
+      const comboCheck = checkCombo(userComboAbilities, styles, false);
+      if (comboCheck) userComboPreview = comboCheck;
+    }
+    if (rivalComboAbilities.length > 0 && rivalCardsToAdd.length > 0) {
+      const styles = rivalCardHistory.map(c => c.style);
+      const comboCheck = checkCombo(rivalComboAbilities, styles, false);
+      if (comboCheck) rivalComboPreview = comboCheck;
+    }
+
+    // Формируем строки для отображения
+    let userDisplayDamage = String(userTotalDamageForDisplay);
+    let rivalDisplayDamage = String(rivalTotalDamageForDisplay);
+    if (userComboPreview && userComboPreview.hitCount > 1) {
+      userDisplayDamage = `${userComboPreview.hitCount} × ${Math.round(userTotalDamageForDisplay / userComboPreview.hitCount)}`;
+    }
+    if (rivalComboPreview && rivalComboPreview.hitCount > 1) {
+      rivalDisplayDamage = `${rivalComboPreview.hitCount} × ${Math.round(rivalTotalDamageForDisplay / rivalComboPreview.hitCount)}`;
+    }
+
     events.push({
       type: 'card-appear', round, weightClass: selectedClass,
       userActiveCards: currentUserCards.map(c => ({ ...c, fighter: { ...c.fighter } })),
-      rivalActiveCards: currentRivalCards.map(c => ({ ...c, fighter: { ...c.fighter } }))
+      rivalActiveCards: currentRivalCards.map(c => ({ ...c, fighter: { ...c.fighter } })),
+      userDisplayDamage,
+      rivalDisplayDamage,
+      userRawDamage: userTotalDamageForDisplay,
+      rivalRawDamage: rivalTotalDamageForDisplay
     });
 
     let userTotalDamage = currentUserCards.reduce((sum, card) => sum + Math.round(card.fighter['Total Damage']), 0);
@@ -1676,13 +1720,18 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       console.log(`🔥 Rival COMBO: ${rivalCombo.name} x${rivalDamageMultiplier}, hits: ${rivalHitCount}, block: ${rivalBlockIncomingPercent}%`);
     }
 
+        let userBlockedDamage = 0;
+    let rivalBlockedDamage = 0;
+    
     if (rivalBlockIncomingPercent > 0) {
+      const before = userTotalDamage;
       userTotalDamage = Math.round(userTotalDamage * (1 - rivalBlockIncomingPercent / 100));
-      console.log(`  🛡️ Rival BLOCKS ${rivalBlockIncomingPercent}% incoming damage, remaining: ${userTotalDamage}`);
+      userBlockedDamage = before - userTotalDamage;
     }
     if (userBlockIncomingPercent > 0) {
+      const before = rivalTotalDamage;
       rivalTotalDamage = Math.round(rivalTotalDamage * (1 - userBlockIncomingPercent / 100));
-      console.log(`  🛡️ User BLOCKS ${userBlockIncomingPercent}% incoming damage, remaining: ${rivalTotalDamage}`);
+      rivalBlockedDamage = before - rivalTotalDamage;
     }
 
     if (userCombo) {
@@ -1759,7 +1808,10 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
     events.push({
       type: 'damage', round,
       userDamage: finalUserDamage, rivalDamage: finalRivalDamage,
+      userBlockedDamage, rivalBlockedDamage,  // ← НОВЫЕ ПОЛЯ
       userHealthAfter: currentUserHealth, rivalHealthAfter: currentRivalHealth,
+      userHealthMax: baseHealth + Math.round(baseHealth * (userHealthBonus / 100)),  // ← НОВОЕ
+      rivalHealthMax: baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100)), // ← НОВОЕ
       userHitCount, rivalHitCount,
       userCombo: userCombo ? { name: userCombo.name, multiplier: userDamageMultiplier } : null,
       rivalCombo: rivalCombo ? { name: rivalCombo.name, multiplier: rivalDamageMultiplier } : null
