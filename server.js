@@ -1821,6 +1821,8 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
 
         // === 11. ОТПРАВЛЯЕМ damage ===
 
+    console.log(`📊 [SERVER] R${round} | userHitCount=${userHitCount} rivalHitCount=${rivalHitCount} | userDmg=${finalUserDamage} rivalDmg=${finalRivalDamage} | rivalCombo=${rivalCombo ? rivalCombo.name : 'none'} | userCombo=${userCombo ? userCombo.name : 'none'} | rivalBlockedPerHit=[${rivalBlockedPerHit}] userBlockedPerHit=[${userBlockedPerHit}]`);
+
     events.push({
       type: 'damage', round,
       userDamage: finalUserDamage, rivalDamage: finalRivalDamage,
