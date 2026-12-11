@@ -1701,20 +1701,21 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       console.log(`🔥 Rival COMBO: ${rivalCombo.name} x${rivalDamageMultiplier}, hits: ${rivalHitCount}, block: ${rivalBlockIncomingPercent}%`);
     }
 
-    // === 7. БЛОК И АДАПТАЦИЯ К УРОНУ ===
+       // === 7. БЛОК И АДАПТАЦИЯ К УРОНУ ===
 
     let userBlockedDamage = 0;
     let rivalBlockedDamage = 0;
+    
+    // Запоминаем урон ДО всех блоков (для расчёта заблокированного урона)
+    const userTotalDamageBeforeBlocks = userTotalDamage;
+    const rivalTotalDamageBeforeBlocks = rivalTotalDamage;
 
+    // Применяем блок от COMBO
     if (rivalBlockIncomingPercent > 0) {
-      const before = userTotalDamage;
       userTotalDamage = Math.round(userTotalDamage * (1 - rivalBlockIncomingPercent / 100));
-      userBlockedDamage = before - userTotalDamage;
     }
     if (userBlockIncomingPercent > 0) {
-      const before = rivalTotalDamage;
       rivalTotalDamage = Math.round(rivalTotalDamage * (1 - userBlockIncomingPercent / 100));
-      rivalBlockedDamage = before - rivalTotalDamage;
     }
 
     if (userCombo) {
@@ -1743,6 +1744,10 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       userTotalDamage = Math.round(userTotalDamage * (1 - rivalDefenseBlockBonus / 100));
       console.log(`  🛡️ Rival Defense blocks ${rivalDefenseBlockBonus}%`);
     }
+
+    // === СЧИТАЕМ ЗАБЛОКИРОВАННЫЙ УРОН (после всех блоков) ===
+    userBlockedDamage = userTotalDamageBeforeBlocks - userTotalDamage;
+    rivalBlockedDamage = rivalTotalDamageBeforeBlocks - rivalTotalDamage;
 
     // === 8. ФИНАЛЬНЫЙ УРОН ===
 
