@@ -1754,6 +1754,16 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
     const finalUserDamage = Math.round(userTotalDamage * userDamageMultiplier * userHitCount);
     const finalRivalDamage = Math.round(rivalTotalDamage * rivalDamageMultiplier * rivalHitCount);
 
+    // Пересчитываем заблокированный урон с учётом COMBO множителя
+    if (rivalDefenseBlockBonus > 0 || rivalBlockIncomingPercent > 0) {
+      const userDamageBeforeBlocks = userTotalDamageBeforeBlocks * userDamageMultiplier * userHitCount;
+      userBlockedDamage = Math.round(userDamageBeforeBlocks - finalUserDamage);
+    }
+    if (userDefenseBlockBonus > 0 || userBlockIncomingPercent > 0) {
+      const rivalDamageBeforeBlocks = rivalTotalDamageBeforeBlocks * rivalDamageMultiplier * rivalHitCount;
+      rivalBlockedDamage = Math.round(rivalDamageBeforeBlocks - finalRivalDamage);
+    }
+
     currentRivalHealth = Math.max(0, currentRivalHealth - finalUserDamage);
     currentUserHealth = Math.max(0, currentUserHealth - finalRivalDamage);
 
