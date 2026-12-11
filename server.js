@@ -1701,69 +1701,81 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
       console.log(`🔥 Rival COMBO: ${rivalCombo.name} x${rivalDamageMultiplier}, hits: ${rivalHitCount}, block: ${rivalBlockIncomingPercent}%`);
     }
 
-       // === 7. БЛОК И АДАПТАЦИЯ К УРОНУ ===
+        // === 7. БЛОК, АДАПТАЦИЯ И ФИНАЛЬНЫЙ УРОН (новая логика) ===
+    //
+    // Порядок расчёта:
+    //   1. base = сумма карт раунда
+    //   2. adaptation — бафф атакующего (striker, со 2-го раунда)
+    //   3. combo multiplier × hit_count — множитель combo атакующего
+    //   4. block — блок защитника (Defense у grappler со 2-го раунда + combo block_incoming)
+    //   5. actual = potential × (1 - blockPct/100), cap blockPct на 100
+    //
+    // Урон per-hit рассчитывается на сервере и передаётся фронту готовым.
 
-    let userBlockedDamage = 0;
-    let rivalBlockedDamage = 0;
-    
-    // Запоминаем урон ДО всех блоков (для расчёта заблокированного урона)
-    const userTotalDamageBeforeBlocks = userTotalDamage;
-    const rivalTotalDamageBeforeBlocks = rivalTotalDamage;
+    // --- 7.1 Считаем потенциальный урон (без блоков защитника) ---
+    const userAdaptMult = userAdaptationBonus > 0 ? (1 + userAdaptationBonus / 100) : 1;
+    const rivalAdaptMult = rivalAdaptationBonus > 0 ? (1 + rivalAdaptationBonus / 100) : 1;
 
-    // Применяем блок от COMBO
-    if (rivalBlockIncomingPercent > 0) {
-      userTotalDamage = Math.round(userTotalDamage * (1 - rivalBlockIncomingPercent / 100));
-    }
-    if (userBlockIncomingPercent > 0) {
-      rivalTotalDamage = Math.round(rivalTotalDamage * (1 - userBlockIncomingPercent / 100));
-    }
+    // potentialUserDamage = урон, который ИГРОК нанёс бы СОПЕРНИКУ без блоков соперника
+    const potentialUserDamage = Math.round(
+      userTotalDamage * userAdaptMult * userDamageMultiplier * userHitCount
+    );
+    // potentialRivalDamage = урон, который СОПЕРНИК нанёс бы ИГРОКУ без блоков игрока
+    const potentialRivalDamage = Math.round(
+      rivalTotalDamage * rivalAdaptMult * rivalDamageMultiplier * rivalHitCount
+    );
 
-    if (userCombo) {
-      console.log(`🔥 User COMBO: ${userCombo.name} | Base: ${userTotalDamage} | Multiplier: ${userDamageMultiplier} | Hits: ${userHitCount} | Total: ${Math.round(userTotalDamage * userDamageMultiplier * userHitCount)}`);
-    }
-    if (rivalCombo) {
-      console.log(`🔥 Rival COMBO: ${rivalCombo.name} | Base: ${rivalTotalDamage} | Multiplier: ${rivalDamageMultiplier} | Hits: ${rivalHitCount} | Total: ${Math.round(rivalTotalDamage * rivalDamageMultiplier * rivalHitCount)}`);
-    }
+    // --- 7.2 Считаем суммарный блок защитника (cap 100%) ---
+    // Блок соперника (защита от урона игрока) = Defense соперника + combo block_incoming соперника
+    const totalRivalBlockPct = Math.min(100, (rivalDefenseBlockBonus || 0) + (rivalBlockIncomingPercent || 0));
+    // Блок игрока (защита от урона соперника)
+    const totalUserBlockPct = Math.min(100, (userDefenseBlockBonus || 0) + (userBlockIncomingPercent || 0));
 
-    // Применяем Adaptation (увеличение урона)
-    if (userAdaptationBonus > 0) {
-      userTotalDamage = Math.round(userTotalDamage * (1 + userAdaptationBonus / 100));
-      console.log(`  📈 User Adaptation +${userAdaptationBonus}% damage`);
-    }
-    if (rivalAdaptationBonus > 0) {
-      rivalTotalDamage = Math.round(rivalTotalDamage * (1 + rivalAdaptationBonus / 100));
-      console.log(`  📈 Rival Adaptation +${rivalAdaptationBonus}% damage`);
-    }
-
-    // Применяем Defense (блокировка урона)
-    if (userDefenseBlockBonus > 0) {
-      rivalTotalDamage = Math.round(rivalTotalDamage * (1 - userDefenseBlockBonus / 100));
-      console.log(`  🛡️ User Defense blocks ${userDefenseBlockBonus}%`);
-    }
-    if (rivalDefenseBlockBonus > 0) {
-      userTotalDamage = Math.round(userTotalDamage * (1 - rivalDefenseBlockBonus / 100));
-      console.log(`  🛡️ Rival Defense blocks ${rivalDefenseBlockBonus}%`);
-    }
-
-    // === СЧИТАЕМ ЗАБЛОКИРОВАННЫЙ УРОН (после всех блоков) ===
-    userBlockedDamage = userTotalDamageBeforeBlocks - userTotalDamage;
-    rivalBlockedDamage = rivalTotalDamageBeforeBlocks - rivalTotalDamage;
-
-    // === 8. ФИНАЛЬНЫЙ УРОН ===
-
-    const finalUserDamage = Math.round(userTotalDamage * userDamageMultiplier * userHitCount);
-    const finalRivalDamage = Math.round(rivalTotalDamage * rivalDamageMultiplier * rivalHitCount);
-
-    // Пересчитываем заблокированный урон с учётом COMBO множителя
     if (rivalDefenseBlockBonus > 0 || rivalBlockIncomingPercent > 0) {
-      const userDamageBeforeBlocks = userTotalDamageBeforeBlocks * userDamageMultiplier * userHitCount;
-      userBlockedDamage = Math.round(userDamageBeforeBlocks - finalUserDamage);
+      console.log(`  🛡️ Rival blocks ${totalRivalBlockPct}% (Defense: ${rivalDefenseBlockBonus}% + Combo: ${rivalBlockIncomingPercent}%)`);
     }
     if (userDefenseBlockBonus > 0 || userBlockIncomingPercent > 0) {
-      const rivalDamageBeforeBlocks = rivalTotalDamageBeforeBlocks * rivalDamageMultiplier * rivalHitCount;
-      rivalBlockedDamage = Math.round(rivalDamageBeforeBlocks - finalRivalDamage);
+      console.log(`  🛡️ User blocks ${totalUserBlockPct}% (Defense: ${userDefenseBlockBonus}% + Combo: ${userBlockIncomingPercent}%)`);
     }
 
+    // --- 7.3 Финальный урон (после блоков защитника) ---
+    const finalUserDamage = Math.round(potentialUserDamage * (1 - totalRivalBlockPct / 100));
+    const finalRivalDamage = Math.round(potentialRivalDamage * (1 - totalUserBlockPct / 100));
+
+    // --- 7.4 Суммарный заблокированный урон ---
+    const userBlockedDamage = potentialUserDamage - finalUserDamage;   // игрок нанёс бы, но соперник заблокировал
+    const rivalBlockedDamage = potentialRivalDamage - finalRivalDamage; // соперник нанёс бы, но игрок заблокировал
+
+    // --- 7.5 Флаг "полный блок" (block_incoming = 100% у соперника/игрока) ---
+    // Если у защитника полный блок — атакующая сторона НЕ анимирует удары
+    const userFullyBlocked = totalRivalBlockPct >= 100;  // удары игрока не показываем
+    const rivalFullyBlocked = totalUserBlockPct >= 100;  // удары соперника не показываем
+
+    // --- 7.6 Разбивка на per-hit (с корректировкой округления на последнем ударе) ---
+    const distributeEvenly = (total, hits) => {
+      if (hits <= 0) return [];
+      if (total === 0) return new Array(hits).fill(0);
+      const per = Math.round(total / hits);
+      const arr = new Array(hits - 1).fill(per);
+      const last = total - per * (hits - 1);  // остаток на последний удар (может быть отрицательным, но сумма точная)
+      arr.push(last);
+      return arr;
+    };
+
+    const userDamagePerHit = userHitCount > 0 ? Math.round(finalUserDamage / userHitCount) : 0;
+    const rivalDamagePerHit = rivalHitCount > 0 ? Math.round(finalRivalDamage / rivalHitCount) : 0;
+
+    const userBlockedPerHit = distributeEvenly(userBlockedDamage, userHitCount);
+    const rivalBlockedPerHit = distributeEvenly(rivalBlockedDamage, rivalHitCount);
+
+    if (userCombo) {
+      console.log(`🔥 User COMBO: ${userCombo.name} | potential: ${potentialUserDamage} | block: ${totalRivalBlockPct}% | actual: ${finalUserDamage} | blocked: ${userBlockedDamage} | per hit: [${userBlockedPerHit}]`);
+    }
+    if (rivalCombo) {
+      console.log(`🔥 Rival COMBO: ${rivalCombo.name} | potential: ${potentialRivalDamage} | block: ${totalUserBlockPct}% | actual: ${finalRivalDamage} | blocked: ${rivalBlockedDamage} | per hit: [${rivalBlockedPerHit}]`);
+    }
+
+    // --- 7.7 Применяем урон к HP ---
     currentRivalHealth = Math.max(0, currentRivalHealth - finalUserDamage);
     currentUserHealth = Math.max(0, currentUserHealth - finalRivalDamage);
 
@@ -1807,12 +1819,16 @@ function calculateBattleScript(userCards, rivalCards, allTournamentWeightClasses
     console.log(`  💥 Final damage: User ${finalUserDamage} -> Rival, Rival ${finalRivalDamage} -> User`);
     console.log(`  ❤️ Health after: User ${currentUserHealth}/${baseHealth + Math.round(baseHealth * (userHealthBonus / 100))}, Rival ${currentRivalHealth}/${baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100))}`);
 
-    // === 11. ОТПРАВЛЯЕМ damage ===
+        // === 11. ОТПРАВЛЯЕМ damage ===
 
     events.push({
       type: 'damage', round,
       userDamage: finalUserDamage, rivalDamage: finalRivalDamage,
       userBlockedDamage, rivalBlockedDamage,
+      // === НОВЫЕ ПОЛЯ: per-hit данные (готово с сервера) ===
+      userDamagePerHit, rivalDamagePerHit,
+      userBlockedPerHit, rivalBlockedPerHit,
+      userFullyBlocked, rivalFullyBlocked,
       userHealthAfter: currentUserHealth, rivalHealthAfter: currentRivalHealth,
       userHealthMax: baseHealth + Math.round(baseHealth * (userHealthBonus / 100)),
       rivalHealthMax: baseHealth + Math.round(baseHealth * (rivalHealthBonus / 100)),
